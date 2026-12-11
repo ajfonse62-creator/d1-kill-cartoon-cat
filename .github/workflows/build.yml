@@ -8,6 +8,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: npm install three@0.160.0
+      - run: copy node_modules\three\build\three.min.js three.min.js
       - run: npm install
       - run: npm run build
       - uses: actions/upload-artifact@v4
