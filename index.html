@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Побег от 3D Cartoon Cat: Атай, Алим, Абай, Адиль и Умар</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #030503; font-family: monospace; color: #fff; user-select: none; }
+  #ui { position: fixed; top: 12px; left: 12px; background: rgba(0,0,0,0.78); padding: 10px 14px; border: 2px solid #d90429; border-radius: 6px; z-index: 10; }
+  #inv { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; z-index: 10; }
+  .slot { width: 135px; padding: 8px; background: rgba(15,15,15,0.85); border: 2px solid #555; border-radius: 6px; text-align: center; font-size: 13px; }
+  .slot.active { border-color: #ffd700; background: rgba(45,40,10,0.9); color: #ffd700; font-weight: bold; }
+  #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(0,0,0,0.9); font-size: 25px; text-align: center; z-index: 20; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <b style="color:#ffd700">ИГРОК: АТАЙ | ОТРЯД: АЛИМ, АБАЙ, АДИЛЬ, УМАР</b><br>
+  <span id="stat">Патроны: 0/8 | Время: 00:00 | Найдите гараж в лесу!</span><br>
+  <small>WASD — бег | Мышь — обзор | [1][2][3] — инвентарь | [F] — свет</small>
+</div>
+<div id="inv">
+  <div class="slot active" id="s1">[1] 🔦 Фонарик</div>
+  <div class="slot" id="s2">[2] 🧨 Патроны (0/8)</div>
+  <div class="slot" id="s3">[3] ✋ Пусто</div>
+</div>
+<div id="msg"></div>
+<script src="https://unpkg.com"></script>
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030503);
+scene.fog = new THREE.FogExp2(0x030503, 0.036);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 120);
+camera.position.set(0, 1.7, 175);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0x182218, 0.8));
+const flash = new THREE.SpotLight(0xffffee, 14, 52, 0.52, 0.45);
+camera.add(flash); camera.add(flash.target); flash.target.position.set(0, 0, -5);
+
+// 3D-предметы в руке игрока (Атая) от первого лица
+const handGroup = new THREE.Group();
+const pArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.55), new THREE.MeshStandardMaterial({ color: 0xe0a96d }));
+pArm.position.set(0.35, -0.32, -0.45);
+const pFlashMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.28, 10), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+pFlashMesh.rotation.x = Math.PI / 2; pFlashMesh.position.set(0.35, -0.28, -0.72);
+const pAmmoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, 0.16), new THREE.MeshStandardMaterial({ color: 0xe63946 }));
+pAmmoMesh.position.set(0.35, -0.28, -0.68); pAmmoMesh.visible = false;
+handGroup.add(pArm, pFlashMesh, pAmmoMesh);
+camera.add(handGroup);
+scene.add(camera);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(450, 450), new THREE.MeshStandardMaterial({ color: 0x0d170d }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+// Лес (450 деревьев)
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x221509 });
+const leafMat = new THREE.MeshStandardMaterial({ color: 0x081c0d });
+const trees = [];
+for (let i = 0; i < 450; i++) {
+  const x = (Math.random() - 0.5) * 380, z = (Math.random() - 0.5) * 380;
+  if (Math.hypot(x, z + 165) < 14 || Math.hypot(x, z - 175) < 12) continue;
+  const t = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 6), trunkMat); trunk.position.y = 3;
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(2.5, 7, 7), leafMat); crown.position.y = 7.5;
+  t.add(trunk, crown); t.position.set(x, 0, z); scene.add(t);
+  trees.push({ x, z });
+}
+
+// Гараж в конце леса (z = -165)
+const garage = new THREE.Group();
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x495057 });
+const back = new THREE.Mesh(new THREE.BoxGeometry(12, 5.5, 0.4), wallMat); back.position.set(0, 2.75, -4.5);
+const leftW = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.5, 9), wallMat); leftW.position.set(-6, 2.75, 0);
+const rightW = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.5, 9), wallMat); rightW.position.set(6, 2.75, 0);
+const roof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.4, 9.6), wallMat); roof.position.set(0, 5.5, 0);
+const beacon = new THREE.PointLight(0xffb703, 6, 30); beacon.position.set(0, 4.5, 3);
+garage.add(back, leftW, rightW, roof, beacon); garage.position.set(0, 0, -165); scene.add(garage);
+
+// Создание друга с руками, ногами, лицом и своим предметом
+let muzzle = null;
+function createFriend(name, jacketCol, ox, oz, itemType, heightDelta) {
+  const grp = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0a96d });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1b263b });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: jacketCol });
+
+  const legH = 0.75 + heightDelta * 0.45;
+  const bodyH = 0.72 + heightDelta * 0.55;
+
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, legH, 0.22), pantsMat); legL.position.set(-0.15, legH / 2, 0);
+  const legR = new THREE.Mesh(new THREE.BoxGeometry(0.2, legH, 0.22), pantsMat); legR.position.set(0.15, legH / 2, 0);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, bodyH, 0.3), bodyMat);
+  body.position.y = legH + bodyH / 2;
+
+  const headGrp = new THREE.Group();
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), skinMat);
+  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.42), new THREE.MeshStandardMaterial({ color: 0x1a1412 }));
+  hair.position.y = 0.18;
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const eL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.02), eyeM); eL.position.set(-0.09, 0.04, 0.21);
+  const eR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.02), eyeM); eR.position.set(0.09, 0.04, 0.21);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.02), new THREE.MeshBasicMaterial({ color: 0x7a3b2e }));
+  mouth.position.set(0, -0.09, 0.21);
+  headGrp.add(head, hair, eL, eR, mouth);
+  headGrp.position.y = legH + bodyH + 0.22;
+
+  const armH = 0.65 + heightDelta * 0.4;
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.16, armH, 0.16), skinMat);
+  armL.position.set(-0.38, legH + bodyH - armH / 2, 0);
+  const armRGrp = new THREE.Group();
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.16, armH, 0.16), skinMat);
+  armR.position.y = -armH / 2;
+  armRGrp.add(armR);
+  armRGrp.position.set(0.38, legH + bodyH - 0.05, 0);
+
+  if (itemType === 'shotgun') {
+    armRGrp.rotation.x = -Math.PI / 2.2;
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.3), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    gun.position.set(0, -armH, 0.45);
+    muzzle = new THREE.PointLight(0xffaa00, 0, 16);
+    muzzle.position.set(0, -armH, 1.15);
+    armRGrp.add(gun, muzzle);
+  } else if (itemType === 'pen') {
+    armRGrp.rotation.x = -0.6;
+    const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 8), new THREE.MeshStandardMaterial({ color: 0x0077b6 }));
+    pen.rotation.x = Math.PI / 2; pen.position.set(0, -armH, 0.15);
+    armRGrp.add(pen);
+  } else if (itemType === 'thermos') {
+    armRGrp.rotation.x = -0.5;
+    const thermos = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.38, 12), new THREE.MeshStandardMaterial({ color: 0xadb5bd, metalness: 0.7, roughness: 0.2 }));
+    thermos.position.set(0, -armH - 0.05, 0.12);
+    armRGrp.add(thermos);
+  } else if (itemType === 'notebook') {
+    armRGrp.rotation.x = -0.55;
+    const nb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.36), new THREE.MeshStandardMaterial({ color: 0x38b000 }));
+    nb.position.set(0, -armH, 0.18);
+    armRGrp.add(nb);
+  }
+
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(28, 10, 200, 44);
+  g.fillStyle = '#ffd700'; g.font = 'bold 28px monospace'; g.textAlign = 'center';
+  g.fillText(name, 128, 41);
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+  tag.scale.set(1.8, 0.45, 1); tag.position.y = headGrp.position.y + 0.55;
+
+  grp.add(legL, legR, body, headGrp, armL, armRGrp, tag);
+  grp.position.set(ox, 0, 174 + oz);
+  scene.add(grp);
+  return { mesh: grp, legL, legR, armL, ox, oz, spd: 0.065 + Math.random() * 0.015 };
+}
+
+const alim = createFriend('АЛИМ', 0x1d3557, 1.5, 1.2, 'shotgun', 0.40);
+const friends = [
+  alim,
+  createFriend('АБАЙ', 0x2b9348, -1.6, 1.3, 'pen', 0.02),
+  createFriend('АДИЛЬ', 0xe63946, 2.5, 2.4, 'thermos', -0.05),
+  createFriend('УМАР', 0x7209b7, -2.5, 2.5, 'notebook', -0.12)
+];
+// 3D Cartoon Cat по фото
+const cat = new THREE.Group();
+const furMat = new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 0.35, metalness: 0.15 });
+const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f1f1, roughness: 0.4 });
+const mouthMat = new THREE.MeshStandardMaterial({ color: 0x590d14 });
+
+const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 1.35, 12), furMat); torso.position.set(0, 1.85, 0.08); torso.rotation.x = 0.18;
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 16), furMat); head.position.set(0, 2.75, 0.22);
+const earL = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.4, 8), furMat); earL.position.set(-0.28, 3.22, 0.2); earL.rotation.z = 0.2;
+const earR = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.4, 8), furMat); earR.position.set(0.28, 3.22, 0.2); earR.rotation.z = -0.2;
+
+const eyeGeo = new THREE.SphereGeometry(0.14, 12, 12); eyeGeo.scale(0.8, 1.35, 0.4);
+const eyeL = new THREE.Mesh(eyeGeo, whiteMat); eyeL.position.set(-0.17, 2.86, 0.62);
+const eyeR = new THREE.Mesh(eyeGeo, whiteMat); eyeR.position.set(0.17, 2.86, 0.62);
+const pupL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), furMat); pupL.position.set(-0.16, 2.85, 0.68);
+const pupR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), furMat); pupR.position.set(0.16, 2.85, 0.68);
+
+const mouth = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.18, 14), mouthMat); mouth.rotation.x = Math.PI / 2; mouth.position.set(0, 2.54, 0.58);
+const teethTop = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.08), whiteMat); teethTop.position.set(0, 2.63, 0.65);
+const teethBot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.08), whiteMat); teethBot.position.set(0, 2.45, 0.65);
+
+const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 1.35, 10), furMat); legL.position.set(-0.22, 0.68, 0);
+const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 1.35, 10), furMat); legR.position.set(0.22, 0.68, 0);
+
+function makeArm(side) {
+  const armGrp = new THREE.Group();
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 1.65, 10), furMat); arm.position.y = -0.8;
+  const glove = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 12), whiteMat); glove.scale.set(1.1, 1.3, 0.65); glove.position.set(0, -1.68, 0.06);
+  for (let f = -1; f <= 1; f++) {
+    const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 4, 8), whiteMat);
+    finger.position.set(f * 0.12, -1.96, 0.08);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.04), furMat);
+    stripe.position.set(f * 0.09, -1.65, 0.23);
+    armGrp.add(finger, stripe);
+  }
+  armGrp.add(arm, glove);
+  armGrp.position.set(side * 0.44, 2.38, 0.12);
+  armGrp.rotation.z = side * 0.16;
+  return armGrp;
+}
+const armL = makeArm(-1), armR = makeArm(1);
+cat.add(torso, head, earL, earR, eyeL, eyeR, pupL, pupR, mouth, teethTop, teethBot, legL, legR, armL, armR);
+cat.position.set(0, 0, 198);
+scene.add(cat);
+
+// 8 коробок патронов по лесу
+const ammoBoxes = [];
+for (let i = 0; i < 8; i++) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.45, 0.45), new THREE.MeshStandardMaterial({ color: 0xe63946 }));
+  b.position.set((Math.random() - 0.5) * 90, 0.25, 145 - i * 38);
+  scene.add(b); ammoBoxes.push(b);
+}
+
+// Звук выстрела дробовика
+const actx = new (window.AudioContext || window.webkitAudioContext)();
+function shotgunSound() {
+  if (actx.state === 'suspended') actx.resume();
+  const o = actx.createOscillator(), gn = actx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(145, actx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(22, actx.currentTime + 0.3);
+  gn.gain.setValueAtTime(0.45, actx.currentTime); gn.gain.exponentialRampToValueAtTime(0.01, actx.currentTime + 0.3);
+  o.connect(gn); gn.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.3);
+}
+
+let ammo = 0, yaw = 0, pitch = 0, state = 'play', shotsFired = 0, shotTimer = 0, startTime = Date.now();
+let activeSlot = 1, flashOn = true;
+
+function selectSlot(slot) {
+  activeSlot = slot;
+  ['s1', 's2', 's3'].forEach((id, idx) => document.getElementById(id).classList.toggle('active', idx + 1 === slot));
+  pArm.visible = slot !== 3;
+  pFlashMesh.visible = slot === 1;
+  pAmmoMesh.visible = slot === 2 && ammo > 0;
+  flash.intensity = (slot === 1 && flashOn) ? 14 : 0;
+}
+
+const keys = {};
+onkeydown = e => {
+  keys[e.code] = true;
+  if (e.code === 'Digit1') selectSlot(1);
+  if (e.code === 'Digit2') selectSlot(2);
+  if (e.code === 'Digit3') selectSlot(3);
+  if (e.code === 'KeyF' && activeSlot === 1) { flashOn = !flashOn; flash.intensity = flashOn ? 14 : 0; }
+  if (e.code === 'KeyR' && state !== 'play') location.reload();
+};
+onkeyup = e => keys[e.code] = false;
+renderer.domElement.onclick = () => renderer.domElement.requestPointerLock();
+onmousemove = e => { if (document.pointerLockElement) { yaw -= e.movementX * 0.003; pitch = Math.max(-0.6, Math.min(0.6, pitch - e.movementY * 0.003)); } };
+
+function showEnd(text, color) {
+  const m = document.getElementById('msg');
+  m.style.display = 'flex'; m.style.color = color;
+  m.innerHTML = `${text}<br><small style="color:#fff;margin-top:12px">Нажми R, чтобы сыграть снова</small>`;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = Date.now() * 0.01;
+  camera.rotation.order = 'YXZ'; camera.rotation.y = yaw; camera.rotation.x = pitch;
+
+  if (state !== 'win') {
+    legL.rotation.x = Math.sin(t) * 0.55;
+    legR.rotation.x = -Math.sin(t) * 0.55;
+    armL.rotation.x = -Math.sin(t) * 0.45 - 0.25;
+    armR.rotation.x = Math.sin(t) * 0.45 - 0.25;
+  }
+
+  if (state === 'play') {
+    const sec = Math.floor((Date.now() - startTime) / 1000);
+    const timeStr = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+
+    const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const nextPos = camera.position.clone();
+    let moving = false;
+    if (keys['KeyW']) { nextPos.addScaledVector(fwd, 0.13); moving = true; }
+    if (keys['KeyS']) { nextPos.addScaledVector(fwd, -0.1); moving = true; }
+    if (keys['KeyA']) { nextPos.addScaledVector(right, -0.11); moving = true; }
+    if (keys['KeyD']) { nextPos.addScaledVector(right, 0.11); moving = true; }
+
+    handGroup.position.y = moving ? Math.sin(t * 1.4) * 0.02 : 0;
+
+    if (!trees.some(tr => Math.hypot(nextPos.x - tr.x, nextPos.z - tr.z) < 0.8)) {
+      camera.position.copy(nextPos);
+    }
+
+    friends.forEach((f, idx) => {
+      const targetPos = new THREE.Vector3(camera.position.x + f.ox, 0, camera.position.z + f.oz);
+      f.mesh.position.lerp(targetPos, f.spd);
+      f.mesh.lookAt(cat.position.x, 0, cat.position.z);
+      f.legL.rotation.x = Math.sin(t * 1.3 + idx) * 0.5;
+      f.legR.rotation.x = -Math.sin(t * 1.3 + idx) * 0.5;
+      f.armL.rotation.x = -Math.sin(t * 1.3 + idx) * 0.4;
+    });
+
+    for (let i = ammoBoxes.length - 1; i >= 0; i--) {
+      ammoBoxes[i].rotation.y += 0.04;
+      if (camera.position.distanceTo(ammoBoxes[i].position) < 2.3) {
+        scene.remove(ammoBoxes[i]); ammoBoxes.splice(i, 1); ammo++;
+        document.getElementById('s2').innerText = `[2] 🧨 Патроны (${ammo}/8)`;
+        if (activeSlot === 2) pAmmoMesh.visible = true;
+      }
+    }
+
+    document.getElementById('stat').innerText = `Патроны: ${ammo}/8 | Время: ${timeStr} | ${ammo >= 8 ? 'ВСЕ ПАТРОНЫ! БЕГИТЕ В ГАРАЖ!' : 'Атай, собирай патроны и ищи гараж!'}`;
+
+    const dirCat = new THREE.Vector3().subVectors(camera.position, cat.position).setY(0).normalize();
+    cat.position.addScaledVector(dirCat, 0.102);
+    cat.lookAt(camera.position.x, 0, camera.position.z);
+
+    if (cat.position.distanceTo(camera.position) < 2.1) {
+      state = 'lose'; showEnd('CARTOON CAT ДОГНАЛ АТАЯ И ДРУЗЕЙ В ЛЕСУ!', '#ff2a2a');
+    }
+
+    if (camera.position.z < -161 && Math.abs(camera.position.x) < 5.5) {
+      if (ammo < 8) {
+        document.getElementById('stat').innerText = `Мало патронов (${ammo}/8)! Соберите все 8 ящиков в лесу!`;
+      } else {
+        state = 'finale';
+        alim.mesh.position.set(0, 0, -166);
+        friends[1].mesh.position.set(-3.5, 0, -167.5);
+        friends[2].mesh.position.set(3.5, 0, -167.5);
+        friends[3].mesh.position.set(2.0, 0, -168);
+        cat.position.set(0, 0, -153);
+        cat.lookAt(0, 0, -166);
+        document.getElementById('stat').innerText = 'Все в гараже! Алим держит дверь на прицеле!';
+      }
+    }
+  } else if (state === 'finale') {
+    camera.position.lerp(new THREE.Vector3(-2.2, 1.7, -167.5), 0.08);
+    camera.lookAt(0, 1.8, -160);
+    friends.forEach(f => f.mesh.lookAt(cat.position.x, 0, cat.position.z));
+
+    if (cat.position.z > -161) {
+      cat.position.z -= 0.09;
+    } else {
+      shotTimer++;
+      if (shotTimer % 32 === 1 && shotsFired < 3) {
+        shotsFired++;
+        shotgunSound();
+        muzzle.intensity = 28;
+        furMat.color.setHex(0x660000);
+        cat.position.z += 0.65;
+      } else if (shotTimer % 32 === 8) {
+        muzzle.intensity = 0;
+        furMat.color.setHex(0x070707);
+      }
+
+      if (shotsFired >= 3 && shotTimer > 105) {
+        cat.rotation.x = -Math.PI / 2;
+        cat.position.y = 0.3;
+        state = 'win';
+        showEnd('АЛИМ ЗАСТРЕЛИЛ CARTOON CAT! АТАЙ, АБАЙ, АДИЛЬ И УМАР СПАСЕНЫ!', '#3fb950');
+      }
+    }
+  }
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
